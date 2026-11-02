@@ -26,11 +26,55 @@ model Admin {
   updatedAt               DateTime            @updatedAt
   notifications           Notification[]
   projectAssignments      ProjectAssignment[]
+
+  // Dynamic RBAC — orthogonal to the `role` enum above. `role` is the
+  // coarse SUPER_ADMIN/ADMIN switch that everything else in this app keys
+  // off of (and SUPER_ADMIN always bypasses permission checks below); this
+  // is the admin-definable layer of fine-grained permissions for ADMIN
+  // accounts, assigned via a single dynamic Role.
+  roleId       String?
+  assignedRole Role?   @relation(fields: [roleId], references: [id], onDelete: SetNull)
 }
 
 enum AdminRole {
   SUPER_ADMIN
   ADMIN
+}
+
+// ─── Dynamic RBAC ─────────────────────────────────────────────────────────────
+// Super-admin-managed: arbitrary roles, each holding an arbitrary set of
+// named permissions (e.g. "workspace.settings"). An ADMIN's effective
+// permission set is the union of their assigned role's permissions — there
+// is no code-level enum of roles or permissions, both are fully data-driven.
+
+model Role {
+  id          String           @id @default(cuid())
+  name        String           @unique
+  description String?
+  permissions RolePermission[]
+  admins      Admin[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  key         String           @unique // e.g. "workspace.settings"
+  description String?
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  roleId       String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId String
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
 }
 
 // ─── CMS ──────────────────────────────────────────────────────────────────────

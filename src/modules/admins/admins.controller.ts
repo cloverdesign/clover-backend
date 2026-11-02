@@ -67,4 +67,19 @@ export const adminsController = {
       sendError(res, err.message || 'Failed to delete admin', status);
     }
   },
+
+  async assignRole(req: AdminAuthRequest, res: Response): Promise<void> {
+    try {
+      const { roleId } = req.body;
+      if (roleId !== null && typeof roleId !== 'string') {
+        sendError(res, 'roleId must be a string or null', 400);
+        return;
+      }
+      const admin = await adminsService.assignRole(req.params['id'] as string, roleId);
+      sendSuccess(res, admin, 'Admin role assignment updated');
+    } catch (err: any) {
+      const status = err.message === 'Admin not found' || err.message === 'Role not found' ? 404 : 400;
+      sendError(res, err.message || 'Failed to update role assignment', status);
+    }
+  },
 };

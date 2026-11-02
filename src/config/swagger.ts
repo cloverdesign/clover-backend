@@ -59,6 +59,7 @@ export const swaggerSpec: Schema = {
     { name: 'Health',             description: 'Server health check' },
     { name: 'Admin Auth',         description: 'Admin login and session (JWT)' },
     { name: 'Admin Management',   description: 'Admin user management — super admin only' },
+    { name: 'Roles & Permissions', description: 'Dynamic RBAC — arbitrary super-admin-defined roles and permission keys. SUPER_ADMIN accounts bypass this system entirely; it only gates ADMIN accounts' },
     { name: 'Pages',              description: 'CMS page management — admin only' },
     { name: 'Content Blocks',     description: 'Page content blocks — admin only' },
     { name: 'Media',              description: 'Media library and file uploads — admin only' },
@@ -102,11 +103,37 @@ export const swaggerSpec: Schema = {
           id:            { type: 'string' },
           name:          { type: 'string' },
           email:         { type: 'string', format: 'email' },
-          role:          { type: 'string', enum: ['SUPER_ADMIN', 'ADMIN'] },
+          role:          { type: 'string', enum: ['SUPER_ADMIN', 'ADMIN'], description: 'Coarse switch — SUPER_ADMIN always bypasses the dynamic permission system below, regardless of assignedRole' },
           emailVerified: { type: 'boolean', description: 'Must be true before the admin can sign in' },
           approved:      { type: 'boolean', description: 'Must be true (set by super admin) before the admin can sign in' },
+          assignedRole:  { nullable: true, allOf: [{ type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' } } }], description: 'The admin\'s dynamic RBAC role (irrelevant for SUPER_ADMIN). Only present on admin-detail-shaped responses, e.g. PUT /api/admins/{id}/assigned-role.' },
           createdAt:     { type: 'string', format: 'date-time' },
           updatedAt:     { type: 'string', format: 'date-time' },
+        },
+      },
+
+      Permission: {
+        type: 'object',
+        description: 'A named, data-driven access-control key — e.g. "workspace.settings". There is no code-level enum of permissions; any key can be created, either explicitly via POST /api/permissions or implicitly by granting a new key to a role.',
+        properties: {
+          id:          { type: 'string' },
+          key:         { type: 'string', example: 'workspace.settings', description: 'lowercase, dot-separated "resource.action" shape' },
+          description: { type: 'string', nullable: true },
+          createdAt:   { type: 'string', format: 'date-time' },
+        },
+      },
+
+      Role: {
+        type: 'object',
+        description: 'A super-admin-defined, arbitrary bundle of permissions. An ADMIN\'s effective permissions are exactly their assigned role\'s permissionKeys; SUPER_ADMIN accounts bypass this system entirely.',
+        properties: {
+          id:             { type: 'string' },
+          name:           { type: 'string', example: 'Workspace Manager' },
+          description:    { type: 'string', nullable: true },
+          permissionKeys: { type: 'array', items: { type: 'string' }, example: ['workspace.settings'] },
+          adminCount:     { type: 'integer', description: 'Number of admins currently assigned this role' },
+          createdAt:      { type: 'string', format: 'date-time' },
+          updatedAt:      { type: 'string', format: 'date-time' },
         },
       },
 
@@ -611,6 +638,205 @@ export const swaggerSpec: Schema = {
           200: success({ $ref: '#/components/schemas/Admin' }),
           400: err('Cannot change your own role'),
           404: err('Admin not found'),
+        },
+      },
+    },
+
+    '/api/admins/{id}/assigned-role': {
+      put: {
+        tags: ['Admin Management', 'Roles & Permissions'],
+        summary: "Assign or clear an admin's dynamic RBAC role",
+        description: 'Has no effect on a SUPER_ADMIN account — it bypasses the permission system regardless of any assigned role. Pass `roleId: null` to unassign.',
+        security: [adminAuth],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object', required: ['roleId'],
+                properties: { roleId: { type: 'string', nullable: true } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: success({ $ref: '#/components/schemas/Admin' }),
+          404: err('Admin not found / Role not found'),
+        },
+      },
+    },
+
+    // ── Roles & Permissions ──────────────────────────────────────────────────
+    '/api/permissions': {
+      get: {
+        tags: ['Roles & Permissions'],
+        summary: 'List all known permission keys',
+        security: [adminAuth],
+        responses: {
+          200: success({ type: 'array', items: { $ref: '#/components/schemas/Permission' } }),
+          403: err('Super admin access required'),
+        },
+      },
+      post: {
+        tags: ['Roles & Permissions'],
+        summary: 'Explicitly define a new permission key',
+        description: 'Usually unnecessary — granting an unknown key to a role (POST /api/roles or PUT /api/roles/{id}/permissions) creates it automatically. Use this only to define a key with a description ahead of assigning it anywhere.',
+        security: [adminAuth],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object', required: ['key'],
+                properties: {
+                  key:         { type: 'string', example: 'workspace.settings' },
+                  description: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: success({ $ref: '#/components/schemas/Permission' }),
+          400: err('Permission key must look like "resource.action" (lowercase, dot-separated)'),
+          403: err('Super admin access required'),
+          409: err('Permission key already exists'),
+        },
+      },
+    },
+
+    '/api/permissions/{id}': {
+      delete: {
+        tags: ['Roles & Permissions'],
+        summary: 'Delete a permission key',
+        description: 'Cascades — removes it from every role currently granting it.',
+        security: [adminAuth],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: success({ type: 'null' }),
+          403: err('Super admin access required'),
+          404: err('Permission not found'),
+        },
+      },
+    },
+
+    '/api/roles': {
+      get: {
+        tags: ['Roles & Permissions'],
+        summary: 'List all roles',
+        security: [adminAuth],
+        responses: {
+          200: success({ type: 'array', items: { $ref: '#/components/schemas/Role' } }),
+          403: err('Super admin access required'),
+        },
+      },
+      post: {
+        tags: ['Roles & Permissions'],
+        summary: 'Create a role',
+        description: 'Any `permissionKeys` not already defined are created automatically.',
+        security: [adminAuth],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object', required: ['name'],
+                properties: {
+                  name:           { type: 'string', example: 'Workspace Manager' },
+                  description:    { type: 'string' },
+                  permissionKeys: { type: 'array', items: { type: 'string' }, example: ['workspace.settings'] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: success({ $ref: '#/components/schemas/Role' }),
+          400: err('Permission key must look like "resource.action" (lowercase, dot-separated)'),
+          403: err('Super admin access required'),
+          409: err('Role name already exists'),
+        },
+      },
+    },
+
+    '/api/roles/{id}': {
+      get: {
+        tags: ['Roles & Permissions'],
+        summary: 'Get a single role',
+        security: [adminAuth],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: success({ $ref: '#/components/schemas/Role' }),
+          403: err('Super admin access required'),
+          404: err('Role not found'),
+        },
+      },
+      put: {
+        tags: ['Roles & Permissions'],
+        summary: 'Rename / redescribe a role',
+        description: 'Does not touch permissions — use PUT /api/roles/{id}/permissions for that.',
+        security: [adminAuth],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  name:        { type: 'string' },
+                  description: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: success({ $ref: '#/components/schemas/Role' }),
+          403: err('Super admin access required'),
+          404: err('Role not found'),
+          409: err('Role name already exists'),
+        },
+      },
+      delete: {
+        tags: ['Roles & Permissions'],
+        summary: 'Delete a role',
+        description: 'Admins assigned this role have their assignment cleared (their `assignedRole` becomes null) rather than being blocked or deleted themselves.',
+        security: [adminAuth],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: success({ type: 'null' }),
+          403: err('Super admin access required'),
+          404: err('Role not found'),
+        },
+      },
+    },
+
+    '/api/roles/{id}/permissions': {
+      put: {
+        tags: ['Roles & Permissions'],
+        summary: "Replace a role's full permission set",
+        description: 'Wholesale replace, not merge — pass every key the role should end up with. Any key not already defined is created automatically. Takes effect immediately for every admin holding this role (no re-authentication needed).',
+        security: [adminAuth],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object', required: ['permissionKeys'],
+                properties: {
+                  permissionKeys: { type: 'array', items: { type: 'string' }, example: ['workspace.settings', 'projects.write'] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: success({ $ref: '#/components/schemas/Role' }),
+          403: err('Super admin access required'),
+          404: err('Role not found'),
         },
       },
     },

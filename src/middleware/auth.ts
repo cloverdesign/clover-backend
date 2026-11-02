@@ -66,6 +66,41 @@ export const requireSuperAdmin = (
 export const signAdminToken = (adminId: string, role: AdminRole): string =>
   jwt.sign({ adminId, role }, env.JWT_SECRET, { expiresIn: '7d' });
 
+// ─── Dynamic permission gate ────────────────────────────────────────────────────
+// Use after requireAdmin. SUPER_ADMIN always bypasses the check. A regular
+// ADMIN must have `key` among their assigned role's permissions — checked
+// fresh against the DB on every request, so a permission change takes
+// effect immediately without the admin needing to re-authenticate.
+
+export const requirePermission = (key: string) => async (
+  req: AdminAuthRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  if (!req.admin) {
+    sendError(res, 'Authorization token required', 401);
+    return;
+  }
+  if (req.admin.role === 'SUPER_ADMIN') {
+    next();
+    return;
+  }
+
+  const grant = await prisma.rolePermission.findFirst({
+    where: {
+      permission: { key },
+      role:       { admins: { some: { id: req.admin.adminId } } },
+    },
+  });
+
+  if (!grant) {
+    sendError(res, `Access denied: missing permission "${key}"`, 403);
+    return;
+  }
+
+  next();
+};
+
 // ─── Client auth (DB session) ─────────────────────────────────────────────────
 
 export interface ClientAuthRequest extends Request {

@@ -22,6 +22,9 @@ router.post('/:id/revoke', (req, res) => adminsController.revoke(req as any, res
 // PUT  /api/admins/:id/role      — change role (SUPER_ADMIN | ADMIN)
 router.put('/:id/role', (req, res) => adminsController.changeRole(req as any, res));
 
+// PUT  /api/admins/:id/assigned-role — assign/clear the admin's dynamic RBAC role
+router.put('/:id/assigned-role', (req, res) => adminsController.assignRole(req as any, res));
+
 // DELETE /api/admins/:id         — delete admin account
 router.delete('/:id', (req, res) => adminsController.remove(req as any, res));
 

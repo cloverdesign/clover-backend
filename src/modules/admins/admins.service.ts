@@ -82,4 +82,23 @@ export const adminsService = {
 
     await prisma.admin.delete({ where: { id } });
   },
+
+  // Assigns (or clears, with roleId: null) the admin's dynamic RBAC role.
+  // Irrelevant for SUPER_ADMIN accounts — they bypass permission checks
+  // regardless of any assigned role.
+  async assignRole(id: string, roleId: string | null) {
+    const admin = await prisma.admin.findUnique({ where: { id } });
+    if (!admin) throw new Error('Admin not found');
+
+    if (roleId) {
+      const role = await prisma.role.findUnique({ where: { id: roleId } });
+      if (!role) throw new Error('Role not found');
+    }
+
+    return prisma.admin.update({
+      where:  { id },
+      data:   { roleId },
+      select: { ...safeAdminSelect, assignedRole: { select: { id: true, name: true } } },
+    });
+  },
 };
