@@ -1,4 +1,6 @@
-import { Request, Response } from 'express';
+import { Response } from 'express';
+import { AdminAuthRequest } from '../../middleware/auth';
+type Request = AdminAuthRequest;
 import {
   rbacService,
   createPermissionSchema,
@@ -68,7 +70,7 @@ export const rbacController = {
       const parsed = createRoleSchema.safeParse(req.body);
       if (!parsed.success) { sendError(res, parsed.error.errors[0].message, 400); return; }
 
-      sendSuccess(res, await rbacService.createRole(parsed.data), 'Role created', 201);
+      sendSuccess(res, await rbacService.createRole(parsed.data, req.admin!.adminId), 'Role created', 201);
     } catch (err: any) {
       sendError(res, err.message || 'Failed to create role', conflict(err.message) ? 409 : 500);
     }
@@ -79,7 +81,7 @@ export const rbacController = {
       const parsed = updateRoleSchema.safeParse(req.body);
       if (!parsed.success) { sendError(res, parsed.error.errors[0].message, 400); return; }
 
-      sendSuccess(res, await rbacService.updateRole(param(req.params.id), parsed.data), 'Role updated');
+      sendSuccess(res, await rbacService.updateRole(param(req.params.id), parsed.data, req.admin!.adminId), 'Role updated');
     } catch (err: any) {
       sendError(res, err.message || 'Failed to update role', notFound(err.message) ? 404 : conflict(err.message) ? 409 : 500);
     }
@@ -87,7 +89,7 @@ export const rbacController = {
 
   async deleteRole(req: Request, res: Response): Promise<void> {
     try {
-      await rbacService.deleteRole(param(req.params.id));
+      await rbacService.deleteRole(param(req.params.id), req.admin!.adminId);
       sendSuccess(res, null, 'Role deleted');
     } catch (err: any) {
       sendError(res, err.message || 'Failed to delete role', notFound(err.message) ? 404 : 500);
@@ -101,7 +103,7 @@ export const rbacController = {
 
       sendSuccess(
         res,
-        await rbacService.setRolePermissions(param(req.params.id), parsed.data.permissionKeys),
+        await rbacService.setRolePermissions(param(req.params.id), parsed.data.permissionKeys, req.admin!.adminId),
         'Role permissions updated',
       );
     } catch (err: any) {

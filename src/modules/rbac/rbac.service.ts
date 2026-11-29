@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import prisma from '../../lib/prisma';
+import { recordAudit } from '../../lib/audit';
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 // Keys are fully data-driven (no code-level enum) — just constrained to a
@@ -10,6 +11,9 @@ const permissionKeySchema = z
   .min(1)
   .regex(/^[a-z0-9]+(\.[a-z0-9_-]+)+$/, 'Permission key must look like "resource.action" (lowercase, dot-separated)');
 
+// roles.manage is reserved for SUPER_ADMIN and can never be granted via a role.
+const grantableKeySchema = permissionKeySchema.refine((k) => k !== 'roles.manage', 'roles.manage cannot be granted to a role');
+
 export const createPermissionSchema = z.object({
   key:         permissionKeySchema,
   description: z.string().optional(),
@@ -18,7 +22,7 @@ export const createPermissionSchema = z.object({
 export const createRoleSchema = z.object({
   name:            z.string().min(1, 'Name is required'),
   description:     z.string().optional(),
-  permissionKeys:  z.array(permissionKeySchema).optional().default([]),
+  permissionKeys:  z.array(grantableKeySchema).optional().default([]),
 });
 
 export const updateRoleSchema = z.object({
@@ -27,7 +31,7 @@ export const updateRoleSchema = z.object({
 });
 
 export const setRolePermissionsSchema = z.object({
-  permissionKeys: z.array(permissionKeySchema),
+  permissionKeys: z.array(grantableKeySchema),
 });
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -104,7 +108,7 @@ export const rbacService = {
     return serializeRole(role);
   },
 
-  async createRole(data: z.infer<typeof createRoleSchema>) {
+  async createRole(data: z.infer<typeof createRoleSchema>, actorId: string) {
     const existing = await prisma.role.findUnique({ where: { name: data.name } });
     if (existing) throw new Error('Role name already exists');
 
@@ -118,10 +122,11 @@ export const rbacService = {
       },
       include: roleInclude,
     });
+    await recordAudit({ actorId, action: 'role.create', targetType: 'Role', targetId: role.id, after: serializeRole(role) });
     return serializeRole(role);
   },
 
-  async updateRole(id: string, data: z.infer<typeof updateRoleSchema>) {
+  async updateRole(id: string, data: z.infer<typeof updateRoleSchema>, actorId: string) {
     const existing = await prisma.role.findUnique({ where: { id } });
     if (!existing) throw new Error('Role not found');
 
@@ -131,19 +136,25 @@ export const rbacService = {
     }
 
     const role = await prisma.role.update({ where: { id }, data, include: roleInclude });
+    await recordAudit({
+      actorId, action: 'role.update', targetType: 'Role', targetId: id,
+      before: { name: existing.name, description: existing.description },
+      after:  { name: role.name,     description: role.description },
+    });
     return serializeRole(role);
   },
 
-  async deleteRole(id: string) {
-    const role = await prisma.role.findUnique({ where: { id } });
+  async deleteRole(id: string, actorId: string) {
+    const role = await prisma.role.findUnique({ where: { id }, include: roleInclude });
     if (!role) throw new Error('Role not found');
     await prisma.role.delete({ where: { id } }); // admins referencing it get roleId -> null
+    await recordAudit({ actorId, action: 'role.delete', targetType: 'Role', targetId: id, before: serializeRole(role) });
   },
 
   // Replaces the role's full permission set with exactly these keys.
-  async setRolePermissions(id: string, keys: string[]) {
-    const role = await prisma.role.findUnique({ where: { id } });
-    if (!role) throw new Error('Role not found');
+  async setRolePermissions(id: string, keys: string[], actorId: string) {
+    const before = await prisma.role.findUnique({ where: { id }, include: roleInclude });
+    if (!before) throw new Error('Role not found');
 
     const permissionIds = await upsertPermissionIdsByKeys(keys);
 
@@ -154,6 +165,12 @@ export const rbacService = {
       }),
     ]);
 
-    return this.getRoleById(id);
+    const after = await this.getRoleById(id);
+    await recordAudit({
+      actorId, action: 'role.set-permissions', targetType: 'Role', targetId: id,
+      before: { permissionKeys: serializeRole(before).permissionKeys },
+      after:  { permissionKeys: after.permissionKeys },
+    });
+    return after;
   },
 };

@@ -381,3 +381,37 @@ enum RevisionRequestStatus {
   APPROVED
   DECLINED
 }
+
+// ─── Audit log ────────────────────────────────────────────────────────────────
+// Append-only record of sensitive changes (roles, accounts, settings).
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  @@index([targetType, targetId])
+  @@index([actorId, createdAt])
+}
+
+// ─── Workspace settings ───────────────────────────────────────────────────────
+// Single shared row (id = "default"). `version` backs optimistic concurrency
+// on PATCH. `currency` is the default for NEW records only.
+
+model WorkspaceSettings {
+  id           String   @id @default("default")
+  name         String   @default("Clover")
+  contactEmail String?
+  timezone     String   @default("UTC")
+  currency     String   @default("USD")
+  dateFormat   String   @default("YYYY-MM-DD")
+  version      Int      @default(1)
+  updatedById  String?
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+}

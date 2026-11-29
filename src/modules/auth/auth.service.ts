@@ -5,6 +5,7 @@ import prisma from '../../lib/prisma';
 import { env } from '../../config/env';
 import { signAdminToken } from '../../middleware/auth';
 import { mailer } from '../../lib/mailer';
+import { getEffectivePermissions } from '../../lib/access';
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -180,9 +181,29 @@ export const authService = {
   async getMe(adminId: string) {
     const admin = await prisma.admin.findUnique({
       where:  { id: adminId },
-      select: safeAdminSelect,
+      select: {
+        ...safeAdminSelect,
+        assignedRole: {
+          select: {
+            id: true,
+            name: true,
+            permissions: { select: { permission: { select: { key: true } } } },
+          },
+        },
+      },
     });
     if (!admin) throw new Error('Admin not found');
-    return admin;
+
+    return {
+      ...admin,
+      assignedRole: admin.assignedRole
+        ? {
+            id: admin.assignedRole.id,
+            name: admin.assignedRole.name,
+            permissionKeys: admin.assignedRole.permissions.map((entry) => entry.permission.key),
+          }
+        : null,
+      effectivePermissions: await getEffectivePermissions(admin.id, admin.role),
+    };
   },
 };

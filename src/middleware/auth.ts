@@ -13,53 +13,81 @@ export interface AdminAuthRequest extends Request {
   admin?: { adminId: string; role: AdminRole };
 }
 
-function extractAdminToken(req: AdminAuthRequest, res: Response): { adminId: string; role: AdminRole } | null {
+// The JWT only proves who signed in. Role, approval and email verification are
+// re-read from the DB on every request, so demotion, revocation or deletion
+// takes effect immediately even with an unexpired token. Never trust the
+// role claim inside the token.
+async function resolveAdminSession(
+  req: AdminAuthRequest,
+  res: Response,
+): Promise<{ adminId: string; role: AdminRole } | null> {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) {
     sendError(res, 'Authorization token required', 401);
     return null;
   }
+
+  let adminId: string;
   try {
-    const token   = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, env.JWT_SECRET) as { adminId: string; role: AdminRole };
-    return decoded;
+    const decoded = jwt.verify(authHeader.split(' ')[1], env.JWT_SECRET) as { adminId?: string };
+    if (!decoded?.adminId) throw new Error('missing adminId');
+    adminId = decoded.adminId;
   } catch {
     sendError(res, 'Invalid or expired token', 401);
     return null;
   }
+
+  try {
+    const admin = await prisma.admin.findUnique({
+      where:  { id: adminId },
+      select: { id: true, role: true, approved: true, emailVerified: true },
+    });
+
+    if (!admin) {
+      sendError(res, 'Invalid or expired token', 401);
+      return null;
+    }
+    if (!admin.approved || !admin.emailVerified) {
+      sendError(res, 'Account is not approved or email is not verified', 403);
+      return null;
+    }
+    if (admin.role !== 'SUPER_ADMIN' && admin.role !== 'ADMIN') {
+      sendError(res, 'Access denied', 403);
+      return null;
+    }
+    return { adminId: admin.id, role: admin.role };
+  } catch {
+    sendError(res, 'Authentication failed', 401);
+    return null;
+  }
 }
 
-export const requireAdmin = (
+export const requireAdmin = async (
   req: AdminAuthRequest,
   res: Response,
   next: NextFunction,
-): void => {
-  const decoded = extractAdminToken(req, res);
-  if (!decoded) return;
+): Promise<void> => {
+  const session = await resolveAdminSession(req, res);
+  if (!session) return;
 
-  if (decoded.role !== 'SUPER_ADMIN' && decoded.role !== 'ADMIN') {
-    sendError(res, 'Access denied', 403);
-    return;
-  }
-
-  req.admin = { adminId: decoded.adminId, role: decoded.role };
+  req.admin = session;
   next();
 };
 
-export const requireSuperAdmin = (
+export const requireSuperAdmin = async (
   req: AdminAuthRequest,
   res: Response,
   next: NextFunction,
-): void => {
-  const decoded = extractAdminToken(req, res);
-  if (!decoded) return;
+): Promise<void> => {
+  const session = await resolveAdminSession(req, res);
+  if (!session) return;
 
-  if (decoded.role !== 'SUPER_ADMIN') {
+  if (session.role !== 'SUPER_ADMIN') {
     sendError(res, 'Access denied: super admin only', 403);
     return;
   }
 
-  req.admin = { adminId: decoded.adminId, role: 'SUPER_ADMIN' };
+  req.admin = session;
   next();
 };
 

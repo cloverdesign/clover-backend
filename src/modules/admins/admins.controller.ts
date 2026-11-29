@@ -75,7 +75,7 @@ export const adminsController = {
         sendError(res, 'roleId must be a string or null', 400);
         return;
       }
-      const admin = await adminsService.assignRole(req.params['id'] as string, roleId);
+      const admin = await adminsService.assignRole(req.params['id'] as string, roleId, req.admin!.adminId);
       sendSuccess(res, admin, 'Admin role assignment updated');
     } catch (err: any) {
       const status = err.message === 'Admin not found' || err.message === 'Role not found' ? 404 : 400;

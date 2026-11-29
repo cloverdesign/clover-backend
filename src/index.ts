@@ -20,6 +20,7 @@ import portalRoutes  from './modules/clients/portal.routes';
 import projectsRoutes from './modules/projects/projects.routes';
 import notificationsRoutes from './modules/notifications/notifications.routes';
 import rbacRoutes from './modules/rbac/rbac.routes';
+import workspaceRoutes from './modules/workspace/workspace.routes';
 
 // ── Invoices ──────────────────────────────────────────────────────────────────
 import invoiceProjectRoutes    from './modules/invoices/invoices.routes';
@@ -136,6 +137,7 @@ app.use('/api/media',             mediaRoutes);
 app.use('/api/clients',           clientsRoutes);
 app.use('/api/projects',          projectsRoutes);
 app.use('/api/notifications',     notificationsRoutes);
+app.use('/api/workspace',         workspaceRoutes);
 app.use('/api',                   rbacRoutes); // /api/roles, /api/permissions
 
 // Invoices: nested under projects + standalone
