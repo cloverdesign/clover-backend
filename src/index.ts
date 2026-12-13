@@ -138,7 +138,7 @@ app.use('/api/clients',           clientsRoutes);
 app.use('/api/projects',          projectsRoutes);
 app.use('/api/notifications',     notificationsRoutes);
 app.use('/api/workspace',         workspaceRoutes);
-app.use('/api',                   rbacRoutes); // /api/roles, /api/permissions
+app.use(['/api/roles', '/api/permissions'], rbacRoutes);
 
 // Invoices: nested under projects + standalone
 app.use('/api/projects/:id/invoices', invoiceProjectRoutes);
