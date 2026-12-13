@@ -1956,7 +1956,8 @@ export const swaggerSpec: Schema = {
       post: {
         tags: ['Portal Auth'],
         summary: 'Request a one-time login code',
-        description: 'A 6-digit OTP is emailed to the client. Valid for 10 minutes. The response is identical whether or not the email is registered — prevents enumeration.',
+        description: 'Public endpoint — no bearer token is required. A 6-digit OTP is emailed to the client. Valid for 10 minutes. The response is identical whether or not the email is registered — prevents enumeration.',
+        security: [],
         requestBody: {
           required: true,
           content: {
@@ -1973,6 +1974,8 @@ export const swaggerSpec: Schema = {
             type: 'object',
             properties: { message: { type: 'string', example: 'If that email is registered, a code has been sent' } },
           }),
+          400: err('Invalid email address'),
+          500: err('Failed to send code'),
         },
       },
     },
@@ -1981,6 +1984,7 @@ export const swaggerSpec: Schema = {
       post: {
         tags: ['Portal Auth'],
         summary: 'Submit OTP to receive a 30-day session token',
+        security: [],
         description: 'Validates the OTP, creates a database-backed session, and returns a session token. Pass this token as `Authorization: Bearer <token>` on all subsequent portal requests.',
         requestBody: {
           required: true,
@@ -2004,6 +2008,7 @@ export const swaggerSpec: Schema = {
               client: { $ref: '#/components/schemas/Client' },
             },
           }),
+          400: err('Invalid email address or code format'),
           401: err('Invalid or expired code'),
         },
       },

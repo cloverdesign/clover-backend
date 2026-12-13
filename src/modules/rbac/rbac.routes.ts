@@ -4,7 +4,7 @@ import { requireSuperAdmin } from '../../middleware/auth';
 
 // Managing roles and permissions is access-control itself — super admin only.
 const router = Router();
-router.use(requireSuperAdmin as any);
+router.use(['/permissions', '/roles'], requireSuperAdmin as any);
 
 // GET    /api/permissions
 router.get('/permissions', (req, res) => rbacController.listPermissions(req, res));
