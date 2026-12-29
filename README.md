@@ -276,6 +276,20 @@ Returns the server status. No authentication required.
 }
 ```
 
+#### GET /health/db
+
+Runs a test query against the database. No authentication required. Returns `503` if the database is unreachable.
+
+**Response**
+```json
+{
+  "success": true,
+  "message": "Database is reachable",
+  "durationMs": 250,
+  "timestamp": "2024-01-01T00:00:00.000Z"
+}
+```
+
 ---
 
 ### Admin Auth

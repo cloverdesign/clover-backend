@@ -6,6 +6,7 @@ import path from 'path';
 import { env } from './config/env';
 import { swaggerSpec } from './config/swagger';
 import logger from './lib/logger';
+import prisma from './lib/prisma';
 import { httpLogger } from './middleware/httpLogger';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { scheduleDbHealthCheck } from './jobs/dbHealthCheck';
@@ -127,6 +128,17 @@ app.get('/', (_req, res) => res.redirect('/health'));
 // ─── Health Check ─────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {
   res.json({ success: true, message: 'Clover CMS API is running', timestamp: new Date().toISOString(), environment: env.NODE_ENV });
+});
+
+app.get('/health/db', async (_req, res) => {
+  const start = Date.now();
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ success: true, message: 'Database is reachable', durationMs: Date.now() - start, timestamp: new Date().toISOString() });
+  } catch (err: any) {
+    logger.error('Database health endpoint failed', { error: err.message });
+    res.status(503).json({ success: false, message: 'Database is unreachable', timestamp: new Date().toISOString() });
+  }
 });
 
 // ─── Admin API ────────────────────────────────────────────────────────────────

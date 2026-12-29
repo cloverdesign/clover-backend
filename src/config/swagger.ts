@@ -397,6 +397,32 @@ export const swaggerSpec: Schema = {
       },
     },
 
+    '/health/db': {
+      get: {
+        tags: ['Health'],
+        summary: 'Database health check',
+        responses: {
+          200: {
+            description: 'Database is reachable',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success:    { type: 'boolean' },
+                    message:    { type: 'string' },
+                    durationMs: { type: 'integer' },
+                    timestamp:  { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+          503: { description: 'Database is unreachable' },
+        },
+      },
+    },
+
     // ── Admin Auth ──────────────────────────────────────────────────────────
     '/api/auth/register': {
       post: {
